@@ -1,18 +1,22 @@
 # SchNet 的复现与改进
 
-在 QM9 上用 Jittor 和 JittorGeometric 预测 HOMO、LUMO 与能隙（Gap）。实验分成两条路线。一条给 SchNet 加入键型和键角，另一条让多个预测任务共享部分原子特征。两条路线分别与各自的距离基线比较。
+使用 Jittor 和 JittorGeometric 在 QM9 上预测 HOMO、LUMO 和能隙（Gap）。报告从两方面研究 SchNet 的改进。精度实验增加化学结构信息，效率实验在距离主干上共享不同任务的计算。
 
-| 要做的事 | 入口 |
-|---|---|
-| 安装环境，准备 QM9 | [准备数据](#准备数据) |
-| 用已有权重核对主结果 | [重算测试集](#重算测试集) |
-| 从零训练、选模与评测 | [从零训练](#从零训练) |
-| 核对表格、时间口径、公式 | [实验说明](EXPERIMENTS.md) |
-| 只检查读出和计时数据 | 安装 NumPy 后运行 `python -m qm9 compare --reference` |
+## 报告与代码
 
-## 准备数据
+| 报告 | 对应实现 | 复现内容 |
+|---|---|---|
+| §1 研究设计与数据 | [dataset.py](utils/dataset.py) · [geometry.py](utils/geometry.py) | QM9 划分、空间边、键型、三元组与组批 |
+| §2 基线复现与加速 | [schnet.py](models/schnet.py) | 单目标 SchNet，均值和求和读出，在线构图与缓存对照 |
+| §3 化学结构增强与预测精度 | [chemical.py](models/chemical.py) | 表 4 的距离基线、加键型、加键角、联合增强 |
+| §4 多任务学习与计算效率 | [multitask.py](models/multitask.py) | 表 6–7 的共享主干、任务分支、双轨道及独立对照 |
+| §4.1 和 §5.2 轨道做差 | [metrics.py](utils/metrics.py) · [summarize.py](scripts/summarize.py) | 按分子编号对齐两条轨道，先做差再计算 MAE |
 
-验证环境为 Linux、Python 3.10、Jittor 1.3.9.14、CUDA 11.8 和 NVIDIA A40。建议在有兼容驱动、CUDA Toolkit、C++ 编译器的机器上新建环境。Jittor 首次运行会编译算子。以下命令从仓库根目录执行。
+[config.py](config.py) 集中定义模型、预算、损失系数和候选组合。单模型通过 [train.py](train.py) 训练、[evaluate.py](evaluate.py) 评测。[批量脚本](scripts/run_experiments.py) 复用相同入口，按配置串行训练，独立进程记录峰值显存。
+
+## 1　安装与准备
+
+以下命令在仓库根目录执行。验证环境为 Linux、Python 3.10、Jittor 1.3.9.14、CUDA 11.8 和 NVIDIA A40。需要 CUDA Toolkit、匹配的驱动和 C++ 编译器。首次运行会编译算子。
 
 ```bash
 conda create -n qm9-schnet -y python=3.10
@@ -21,105 +25,94 @@ python -m pip install -r requirements.txt
 git clone https://github.com/AlgRUC/JittorGeometric.git ../JittorGeometric
 git -C ../JittorGeometric checkout ff7d8ffac7bf3d95cc1962e091c52dc5737492d4
 python -m pip install --no-deps -e ../JittorGeometric
+
 export CUDA_VISIBLE_DEVICES=0
-export use_cutlass=0
 export nvcc_path="$(command -v nvcc)"
-python -m qm9 prepare
-python -m qm9 stats
+python -m utils.dataset prepare
+python -m utils.dataset stats
 ```
 
-已有对应版本的 JittorGeometric 时可以跳过克隆和安装。固定版本以源码可编辑方式安装，保留自定义算子源码。使用不含 RDKit 的独立环境，避免数据接口改走 SDF 解析分支。
+- 使用不含 RDKit 的独立环境，确保 QM9 接口走预处理分支。`prepare` 默认从 [Drug-Data/QM9](https://huggingface.co/datasets/Drug-Data/QM9) 下载文件。离线使用时先将同源的 `qm9.pkl` 放到 `data/raw/`。只使用可信的数据目录。
+- 首次处理前验证原文件 SHA-256。按默认比例 80% / 10% / 10% 和种子 42 划分，并校验分子 ID 和各划分行号。应得到 104,664 / 13,083 / 13,084 个分子。统计仅使用训练集。
+- 缓存原子对距离、键型、角度余弦与索引，约需 1.3 GB 空间（含原始和处理后数据）。可用 `--data` 指定其他目录，后续运行保持一致。
 
-`prepare` 默认从 [Drug-Data/QM9](https://huggingface.co/datasets/Drug-Data/QM9) 获取预处理文件。离线时将同一来源的 `qm9.pkl` 放入 `data/raw/`，再运行相同命令。程序先核验原文件 SHA-256，再调用 QM9 接口。只使用可信数据目录。原始文件、处理后数据和几何缓存共约 1.3 GB。切换数据路径时，给准备、训练和评测命令传入相同的 `--data 目录`。
+## 2　使用正式权重重算主表
 
-成功后应有 104,664 个训练分子、13,083 个验证分子和 13,084 个测试分子。程序按原始分子编号和三组行号分别校验指纹。预计算几何关系时不使用标签。统计分析只用训练集。
-
-## 重算测试集
-
-交付件中的 `schnet-qm9-weights.zip` 是独立的权重包，包含 18 份验证集选出的参数。Git 仓库只跟踪校验清单和汇总数据。从零训练不需要下载权重。
+随附的 `schnet-qm9-weights.zip` 独立于 Git。将其放在仓库上一级后执行以下命令。没有权重包可以直接按第 3 节训练。
 
 ```bash
-# 假设权重压缩包放在仓库的上一级
 unzip ../schnet-qm9-weights.zip
 sha256sum -c reference/weights.sha256
-python -m qm9 suite main --stage evaluate --weights weights --out runs/replay
-python -m qm9 check --out runs/replay
+python scripts/run_experiments.py main --stage evaluate --weights weights --out runs/replay
+python scripts/summarize.py check --out runs/replay
 ```
 
-`check` 从逐分子预测重算 24 项测试 MAE、两组独立轨道做差的能隙 MAE，校验参数量和样本数。预训练权重回放的容差为 0.01 meV。不同硬件的耗时和采样显存不设通过阈值。只做推理时，汇总表会留空训练时间与训练峰值显存。
+`check` 从逐分子预测重算 18 份权重对应的 24 项测试 MAE 和两组轨道差 MAE，核对样本数与参数量。权重回放容差为 0.01 meV。实测用时随设备和负载变化。只做推理时，汇总表的训练时间和训练峰值显存留空。
 
-只评测一个模型也可以。
+## 3　从零训练与评测
 
-```bash
-python -m qm9 evaluate combined --target gap --weights weights --out runs/one
-python -m qm9 evaluate orbital --weights weights --out runs/one
-```
-
-## 从零训练
-
-先做小样本检查。每个划分只读前 64 个分子，训练 1 轮。该检查验证数据、梯度更新、权重保存、回读和测试，产生的误差不用于结果表。
+先用各划分的前 64 个样本验证完整流程。运行新实验请换一个空的输出目录，训练脚本会拒绝覆盖已有模型。
 
 ```bash
 python -m unittest discover -s tests -v
-python -m qm9 suite all --epochs 1 --limit 64 --out runs/smoke
+python scripts/run_experiments.py all --epochs 1 --limit 64 --out runs/smoke
 ```
 
-正式实验可以单独执行。例如，独立训练键型与键角联合增强的能隙模型，以及两个多任务模型。
+以键型与键角联合增强、双轨道模型为例，单项训练和评测使用相同的目标与系数。
 
 ```bash
-python -m qm9 train combined --target gap --out runs/example
-python -m qm9 evaluate combined --target gap --out runs/example
-
-python -m qm9 train branched --weight 0.1 --out runs/example
-python -m qm9 evaluate branched --weight 0.1 --out runs/example
-python -m qm9 train orbital --weight 0 --out runs/example
-python -m qm9 evaluate orbital --weight 0 --out runs/example
+python train.py combined --target gap --out runs/example
+python evaluate.py combined --target gap --out runs/example
+python train.py orbital --weight 0 --out runs/example
+python evaluate.py orbital --weight 0 --out runs/example
 ```
 
-一次执行全部主表，或执行包含超参数选择的完整实验。**两者选一即可**。每组训练串行启动，建议在终端复用器中运行。完整训练需要较长时间。
-
-```bash
-# 直接使用汇报选定的权重系数，训练和测试 18 个模型
-python -m qm9 suite main --out runs/main
-
-# 或者重新做所有实验，包含 5 轮在线构图、读出对照及超参数搜索
-python -m qm9 suite all --out runs/full
-python -m qm9 compare --out runs/full
-```
-
-| 套件 | 覆盖的实验 | 训练数量 |
-|---|---|---:|
-| `readout` | 求和与均值，比较前 50 轮验证 MAE | 2 |
-| `timing` | 在线构图 5 轮与距离基线 100 轮，耗时仅比较各自前 5 轮及全测试集推理 | 2 |
-| `structure` | 距离基线、加键型、加键角、键型与键角联合增强，各 3 个目标 | 12 |
-| `multitask` | 3 个配对的独立模型及 3 种多任务模型 | 6 |
-| `search` | 任务分支和双轨道各 3 组候选，仅验证选模 | 6 |
-| `main` | 结构消融与多任务主表 | 18 |
-| `all` | 以上全部，去掉重叠训练，按本次验证成绩选系数 | 25 |
-
-训练输出写入新的目录，避免覆盖已有结果。可分别运行 `suite main --stage train` 和 `suite main --stage evaluate`，两次使用相同的 `--out`。重新训练具有数值波动，特别是经验证集重新选择系数时，应以本次实际选出的模型为准。不要用权重回放的误差阈值衡量重新训练。
-
-## 结果文件
-
-- 每次训练写出 `config.json`、`history.json`、`train.json` 与最佳权重 `best.npz`。训练曲线和最佳轮次可由这些文件重建。
-- 每次测试写出 `test.json` 和 `predictions.npz`，后者含原始分子编号 `ids`、预测 `pred` 及原始标签 `truth`。数组单位为 eV，列顺序见 `test.json`。
-- `python -m qm9 summarize --out runs/main` 重新生成 `tables.csv` 和 `metrics.json`。只在三项结果齐全时合并独立模型。训练、验证、推理时间分列保存为秒，显存为 MiB。
-- `python -m qm9 compare --out runs/full` 从实际训练记录导出 `readout.csv` 和 `timing.csv`。加入 `--reference` 可直接重算汇报的曲线最佳点和计时比。
-
-## 代码入口与来源
-
-| 文件 | 内容 |
+| 模型参数 | 任务及训练方式 |
 |---|---|
-| [data.py](qm9/data.py) | 原始数据校验、空间边、化学键、构角与组批 |
-| [models.py](qm9/models.py) | SchNet、化学结构分支、多任务输出与损失 |
-| [protocol.py](qm9/protocol.py) | 设置、实验组合、验证分数、逐分子做差 |
-| [engine.py](qm9/engine.py) | 训练、选模、评测与权重格式 |
-| [suite.py](qm9/suite.py) | 独立进程串行训练、超参数选择及批量评测 |
-| [results.py](qm9/results.py) | 从逐分子预测生成主结果并校验 |
-| [reference/](reference/) | 汇报使用的汇总指标、读出曲线、计时和权重校验和 |
+| `online` | 官方示例的能隙计时对照，在线构图，求和读出 |
+| `sum`、`mean` | 各取前 50 轮验证曲线，仅比较能隙读出 |
+| `distance`、`bond`、`angle`、`combined` | 表 4 四列，分别用 `--target homo`、`lumo`、`gap` 训练 |
+| `independent` | 表 7 原始 SchNet，每个目标独立训练，采用与多任务配对的初值 |
+| `shared` | 共享主干 SchNet，共享六层，三个预测头 |
+| `branched` | 任务分支 SchNet，共享四层，三头一致性系数 λ 默认 0.1 |
+| `orbital` | 双轨道 SchNet，共享四层，能隙监督系数 α 默认 0 |
 
-网络沿用 [JittorGeometric 的 SchNet](https://github.com/AlgRUC/JittorGeometric/blob/ff7d8ffac7bf3d95cc1962e091c52dc5737492d4/jittor_geometric/nn/models/schnet.py) 与 [官方示例](https://github.com/AlgRUC/JittorGeometric/blob/ff7d8ffac7bf3d95cc1962e091c52dc5737492d4/examples/schnet_example.py)。本项目在其基础上调整了组批、分子读出、消息融合和任务共享。上游许可见 [Apache License 2.0](LICENSE-JittorGeometric)。模型背景见 [Schütt 等，SchNet](https://arxiv.org/abs/1712.06113)。
+批量训练命令选用一组即可。也可以用 `--stage train` 和 `--stage evaluate` 分两步执行，保持相同的 `--out` 和 `--limit`。
 
-### 验证范围
+```bash
+# 固定报告所选系数，训练并评测 18 个主表模型
+python scripts/run_experiments.py main --out runs/main
 
-在已有的 Linux 和 A40 环境从已校验的本地原始文件重新构建数据，18 份独立权重在 13,084 个测试分子上通过 24 项 MAE 与两组做差核验。25 种训练配置都做过每个划分 64 个样本、1 轮的流程检查。原始结果来自已有正式实验，整理代码后未从零重复全部 100 轮。新实现统一了边索引、几何缓存和评测入口，执行时间不会与历史记录逐秒相同。
+# 全部 25 个配置，附加读出、计时、候选系数搜索，按本次验证结果选模
+python scripts/run_experiments.py all --out runs/full
+```
+
+| 分组 | 对应实验 | 训练数 |
+|---|---|---:|
+| `readout` | 图 3 的求和与均值验证对照 | 2 |
+| `timing` | 表 2，在线示例与距离基线取各自前 5 轮及完整测试集推理时间 | 2 |
+| `structure` | 表 4 单目标结构消融及表 5 轨道差 | 12 |
+| `multitask` | 表 7 的三个独立模型与三种多任务模型 | 6 |
+| `search` | λ 取 0、0.01、0.1，α 取 0、0.1、1，仅用验证集选模 | 6 |
+
+`all` 复用计时与主表中相同的距离模型，去掉与搜索重合的配置。均值读出的 50 轮窗口和 100 轮距离基线分别保留，对应报告中独立记录的两次实验。
+
+## 4　选模与结果核对
+
+所有缓存模型使用 Adam，学习率 0.0002，训练批量 32，评测批量 512。结构实验至多 100 轮，验证 MAE 连续 15 轮未改善时早停。多任务及其独立对照固定 100 轮，使用数值稳定的平移 Softplus。在线示例的计时采用批量 8、学习率 0.0001，运行 5 轮。
+
+- **单目标**选验证 MAE 最低的一轮。**多任务**将每项验证 MAE 除以固定的基线验证误差，再取三项均值，选同一轮的权重。双轨道模型的 α 为 0 时，原始能隙标签仍参与验证。
+- **两组独立模型要分开比较。** 表 5 用表 4 距离基线，直接预测与轨道差分别为 64.86、56.72 meV。表 7 重新对齐初值和激活函数，分别为 66.60、56.34 meV。做差都使用同一个分子的 LUMO 预测值减 HOMO 预测值，和原始能隙标签比较。
+- **训练与推理开销**均以秒记录。表 4 报纯训练总时长，表 7 计入逐轮验证。多个独立模型用时相加，训练峰值显存取最大值。表 2 的加速比包含批量和数据加载等设置变化。
+- **输出**每个模型保存配置、逐轮记录、训练摘要和 `best.npz`。测试输出 `test.json` 及 `predictions.npz`，数组为分子编号 `ids`、预测 `pred` 和原始标签 `truth`，能量单位 eV。汇总后的 `tables.csv` 与 `metrics.json` 使用 meV。
+- **离线核对**只需 NumPy。下列命令依次从已运行的模型、完整训练目录及 [参考数据](reference/) 生成主表或读出与计时对照。重新训练有数值波动，权重回放的容差只适用于指定的预训练文件。
+
+```bash
+python scripts/summarize.py main --out runs/main
+python scripts/summarize.py compare --out runs/full
+python scripts/summarize.py compare --reference
+```
+
+## 来源
+
+本项目基于 [JittorGeometric 的 SchNet 实现](https://github.com/AlgRUC/JittorGeometric/blob/ff7d8ffac7bf3d95cc1962e091c52dc5737492d4/jittor_geometric/nn/models/schnet.py) 和 [QM9 示例](https://github.com/AlgRUC/JittorGeometric/blob/ff7d8ffac7bf3d95cc1962e091c52dc5737492d4/examples/schnet_example.py) 调整组批、读出、消息传递与任务共享。上游许可见 [Apache License 2.0](LICENSE-JittorGeometric)。参见 [SchNet 论文](https://arxiv.org/abs/1712.06113) 和 [QM9 数据说明](https://www.nature.com/articles/sdata201422)。

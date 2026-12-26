@@ -1,13 +1,16 @@
-"""Isolate training processes for per-run peak memory, evaluate only the selected heads."""
-import json
+"""按报告分组执行实验。每个训练任务使用独立进程，避免显存和随机状态跨任务保留。"""
+from pathlib import Path
 import subprocess
 import sys
-from .protocol import GRID, GROUPS, Spec
 
+if not __package__:  # 支持从仓库根目录直接执行脚本
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-def select(out, model):
-    candidates = [Spec(model, weight=w) for w in GRID[model]]
-    return min(candidates, key=lambda s: json.loads((out/s.name/"train.json").read_text())["score"])
+from config import GRID, GROUPS, READOUT, TIMING_EPOCHS, parser_for
+from utils import setup_device
+from scripts.summarize import compare, select, summarize
+
+TRAIN = Path(__file__).resolve().parents[1] / "train.py"
 
 
 def suite(a):
@@ -21,8 +24,9 @@ def suite(a):
         if conflicts:
             raise FileExistsError(f"Use a fresh --out. Already exists: {conflicts}")
 
+        # 调用单模型入口，训练和超参数选择使用同一套设置。
         for spec in specs:
-            cmd = [sys.executable, "-m", "qm9", "train", spec.model, "--target", spec.target,
+            cmd = [sys.executable, str(TRAIN), spec.model, "--target", spec.target,
                    "--out", str(a.out), "--data", str(a.data), "--device", a.device]
             if spec.weight is not None:
                 cmd += ["--weight", str(spec.weight)]
@@ -35,21 +39,22 @@ def suite(a):
         chosen = {k: select(a.out, k) for k in GRID}
         print("Validation selection:", [s.name for s in chosen.values()])
         specs = [s for s in specs if s.model not in GRID or s == chosen[s.model]]
-    if a.stage == "train":
+    if a.stage == "train" or a.group == "search":
         return
-    from .comparisons import compare
     if a.group == "readout":
         compare(a.out)
         return
-    import jittor as jt
-    jt.flags.use_cuda = int(a.device == "cuda")
-    from .engine import evaluate
+    jt = setup_device(a.device)
+    from evaluate import evaluate
     for spec in specs:
-        if spec.model not in ("sum", "mean"):
-            evaluate(spec, a.data, a.out/spec.name, a.weights, a.limit)
+        if spec.model not in READOUT:
+            evaluate(spec, a.data, a.out / spec.name, a.weights, a.limit)
             jt.gc()
-    if a.group in ("all", "timing") and (not a.epochs or a.epochs >= 5):
+    if a.group == "all" or (a.group == "timing" and (a.epochs or TIMING_EPOCHS) >= TIMING_EPOCHS):
         compare(a.out)
     if a.group != "timing":
-        from .results import summarize
         summarize(a.out)
+
+
+if __name__ == "__main__":
+    suite(parser_for("suite").parse_args())
