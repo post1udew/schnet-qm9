@@ -1,0 +1,17 @@
+/data/
+/runs/
+/weights/
+/outputs/
+/.venv/
+__pycache__/
+*.py[cod]
+*.log
+*.npz
+*.npy
+*.pkl
+*.tar.gz
+*.zip
+*.pem
+.env*
+.DS_Store
+.pytest_cache/

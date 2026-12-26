@@ -1,0 +1,204 @@
+{
+  "distance-homo": {
+    "mae_meV": [
+      42.67060284615839
+    ],
+    "parameters": 455859,
+    "best_epoch": 96,
+    "train_s": 3693.4758964069188,
+    "val_s": 63.81128257885575,
+    "inference_s": 0.7883842140436172,
+    "peak_MiB": 1270
+  },
+  "distance-lumo": {
+    "mae_meV": [
+      36.79257571738235
+    ],
+    "parameters": 455859,
+    "best_epoch": 92,
+    "train_s": 3663.8277885504067,
+    "val_s": 63.941523771733046,
+    "inference_s": 0.7964437939226627,
+    "peak_MiB": 1270
+  },
+  "distance-gap": {
+    "mae_meV": [
+      64.85697095208633
+    ],
+    "parameters": 455859,
+    "best_epoch": 100,
+    "train_s": 3743.9126037992537,
+    "val_s": 63.96516477689147,
+    "inference_s": 0.7880564704537392,
+    "peak_MiB": 1270
+  },
+  "bond-homo": {
+    "mae_meV": [
+      39.12052424133134
+    ],
+    "parameters": 557235,
+    "best_epoch": 90,
+    "train_s": 4729.390263140202,
+    "val_s": 72.05969731137156,
+    "inference_s": 0.8224904388189316,
+    "peak_MiB": 1128
+  },
+  "bond-lumo": {
+    "mae_meV": [
+      34.810387316746144
+    ],
+    "parameters": 557235,
+    "best_epoch": 94,
+    "train_s": 4617.171511612833,
+    "val_s": 72.24027080461383,
+    "inference_s": 0.8708287291228771,
+    "peak_MiB": 1128
+  },
+  "bond-gap": {
+    "mae_meV": [
+      60.63205017177238
+    ],
+    "parameters": 557235,
+    "best_epoch": 96,
+    "train_s": 4538.766695346683,
+    "val_s": 72.06601018458605,
+    "inference_s": 0.9661290720105171,
+    "peak_MiB": 1128
+  },
+  "angle-homo": {
+    "mae_meV": [
+      38.372217523499536
+    ],
+    "parameters": 618099,
+    "best_epoch": 90,
+    "train_s": 5704.55554978922,
+    "val_s": 67.74792820215225,
+    "inference_s": 0.8029026500880718,
+    "peak_MiB": 1130
+  },
+  "angle-lumo": {
+    "mae_meV": [
+      33.52240702574113
+    ],
+    "parameters": 618099,
+    "best_epoch": 94,
+    "train_s": 5966.126353029162,
+    "val_s": 68.16135543584824,
+    "inference_s": 0.8136434629559517,
+    "peak_MiB": 1130
+  },
+  "angle-gap": {
+    "mae_meV": [
+      61.981204113612954
+    ],
+    "parameters": 618099,
+    "best_epoch": 100,
+    "train_s": 7192.168160662055,
+    "val_s": 81.00154028832912,
+    "inference_s": 0.8110305890440941,
+    "peak_MiB": 1130
+  },
+  "combined-homo": {
+    "mae_meV": [
+      36.9576048510259
+    ],
+    "parameters": 719475,
+    "best_epoch": 96,
+    "train_s": 6723.216837909073,
+    "val_s": 84.37770603224635,
+    "inference_s": 0.94441993907094,
+    "peak_MiB": 1140
+  },
+  "combined-lumo": {
+    "mae_meV": [
+      33.181482508040574
+    ],
+    "parameters": 719475,
+    "best_epoch": 98,
+    "train_s": 6625.418467223644,
+    "val_s": 82.0388038828969,
+    "inference_s": 0.9608306735754013,
+    "peak_MiB": 1140
+  },
+  "combined-gap": {
+    "mae_meV": [
+      57.821873638087624
+    ],
+    "parameters": 719475,
+    "best_epoch": 96,
+    "train_s": 6704.971427883953,
+    "val_s": 84.25097778066993,
+    "inference_s": 0.9644495286047459,
+    "peak_MiB": 1142
+  },
+  "independent-homo": {
+    "mae_meV": [
+      41.84688152577381
+    ],
+    "parameters": 455859,
+    "best_epoch": 92,
+    "train_s": 3785.3529319427907,
+    "val_s": 57.40676021203399,
+    "peak_MiB": 1268
+  },
+  "independent-lumo": {
+    "mae_meV": [
+      36.60331483382479
+    ],
+    "parameters": 455859,
+    "best_epoch": 96,
+    "train_s": 3792.087872374803,
+    "val_s": 57.44401113316417,
+    "peak_MiB": 1268
+  },
+  "independent-gap": {
+    "mae_meV": [
+      66.59518133533435
+    ],
+    "parameters": 455859,
+    "best_epoch": 96,
+    "train_s": 9992.551310870796,
+    "val_s": 114.92874505370855,
+    "peak_MiB": 1268
+  },
+  "shared": {
+    "mae_meV": [
+      46.285162348151026,
+      43.89182269836049,
+      60.26143938968102
+    ],
+    "parameters": 472501,
+    "best_epoch": 97,
+    "train_s": 4361.020615357906,
+    "val_s": 57.80147145688534,
+    "peak_MiB": 1270
+  },
+  "branched-0.1": {
+    "mae_meV": [
+      45.52156146751271,
+      38.7522671041333,
+      59.0221323813185
+    ],
+    "parameters": 762293,
+    "best_epoch": 100,
+    "train_s": 8787.868223831058,
+    "val_s": 119.6179807446897,
+    "peak_MiB": 1400
+  },
+  "orbital-0": {
+    "mae_meV": [
+      43.37737471712579,
+      38.7910273916005,
+      58.771122079564684
+    ],
+    "parameters": 609076,
+    "best_epoch": 84,
+    "train_s": 5362.080217286944,
+    "val_s": 70.28342195227742,
+    "peak_MiB": 1334
+  },
+  "derived_meV": {
+    "distance": 56.72,
+    "independent": 56.3368222374
+  }
+}
